@@ -5,7 +5,8 @@
   "main": "viewer/server.js",
   "scripts": {
     "start": "node viewer/server.js",
-    "dev": "nodemon --watch viewer --ext js,html,css --exec node viewer/server.js"
+    "dev": "nodemon --watch viewer --ext js,html,css --exec node viewer/server.js",
+    "test": "node --test"
   },
   "keywords": [
     "streak",

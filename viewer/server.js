@@ -70,6 +70,14 @@ function normalizeHistory(counter) {
       }
     }
   }
+  // The inferred days are now regular history. Leaving the migration marker
+  // would recreate a day that the user later removes from the calendar.
+  for (const event of counter.history) {
+    if (event.migrated) {
+      delete event.migrated;
+      changed = true;
+    }
+  }
   return changed;
 }
 
@@ -119,8 +127,38 @@ function dayDistance(from, to = todayKey()) {
   return Math.max(0, Math.floor((end - start) / 86400000));
 }
 
+function checkInDates(counter) {
+  return [...new Set(counter.history.filter((event) => event.type === "check-in" && validDateKey(event.date)).map((event) => event.date))].sort();
+}
+
+function syncStreak(counter) {
+  const dates = checkInDates(counter);
+  counter.lastCheckIn = dates.at(-1) || null;
+  let streak = 0;
+  for (let index = dates.length - 1; index >= 0; index--) {
+    if (index < dates.length - 1 && dayDistance(dates[index], dates[index + 1]) !== 1) break;
+    streak++;
+  }
+  counter.streak = streak;
+}
+
+function sinceTransitions(counter) {
+  return counter.history
+    .filter((event) => (event.type === "reset" || event.type === "start-date-changed") && validDateKey(event.date) && validDateKey(event.to))
+    .sort((left, right) => left.date.localeCompare(right.date));
+}
+
+function sinceFirstDay(counter) {
+  const dates = [counter.history.find((event) => event.type === "created")?.date, ...counter.history.filter((event) => event.type === "start-date-changed").map((event) => event.to)].filter(validDateKey);
+  return dates.sort()[0] || counter.startedAt;
+}
+
+function syncSinceStart(counter) {
+  counter.startedAt = sinceTransitions(counter).at(-1)?.to || counter.history.find((event) => event.type === "created")?.date || counter.startedAt;
+}
+
 function streakPeriods(counter) {
-  const checkIns = [...new Set((counter.history || []).filter((event) => event.type === "check-in" && validDateKey(event.date)).map((event) => event.date))].sort();
+  const checkIns = checkInDates(counter);
   const periods = [];
   for (const date of checkIns) {
     const previous = periods.at(-1);
@@ -134,11 +172,9 @@ function streakPeriods(counter) {
 function sincePeriods(counter) {
   let start = (counter.history || []).find((event) => event.type === "created")?.date || counter.startedAt;
   const periods = [];
-  for (const event of counter.history || []) {
-    if ((event.type === "reset" || event.type === "start-date-changed") && validDateKey(event.to) && validDateKey(event.date)) {
-      periods.push({ start, end: event.date, days: dayDistance(start, event.date), current: false });
-      start = event.to;
-    }
+  for (const event of sinceTransitions(counter)) {
+    periods.push({ start, end: event.date, days: dayDistance(start, event.date), current: false });
+    start = event.to;
   }
   periods.push({ start, end: todayKey(), days: dayDistance(start), current: true });
   return periods;
@@ -229,6 +265,31 @@ app.post("/api/counters/:id/record", (req, res) => {
     counter.startedAt = todayKey();
     saveStore();
   }
+  res.json({ counter: present(counter) });
+});
+
+app.put("/api/counters/:id/days/:date", (req, res) => {
+  const counter = store.counters.find((item) => item.id === req.params.id);
+  if (!counter) return res.status(404).json({ error: "Counter not found." });
+  const date = req.params.date;
+  if (!validDateKey(date) || date > todayKey() || typeof req.body?.active !== "boolean") {
+    return res.status(400).json({ error: "Choose a valid past or current day and a day state." });
+  }
+  normalizeHistory(counter);
+  if (counter.kind === "streak") {
+    const hasCheckIn = counter.history.some((event) => event.type === "check-in" && event.date === date);
+    if (req.body.active && !hasCheckIn) counter.history.push({ type: "check-in", date });
+    if (!req.body.active && hasCheckIn) counter.history = counter.history.filter((event) => event.type !== "check-in" || event.date !== date);
+    syncStreak(counter);
+  } else {
+    const firstDay = sinceFirstDay(counter);
+    if (date < firstDay) return res.status(400).json({ error: "This day is before the counter's start date." });
+    const hasReset = counter.history.some((event) => event.type === "reset" && event.date === date);
+    if (!req.body.active && !hasReset) counter.history.push({ type: "reset", date, to: date });
+    if (req.body.active && hasReset) counter.history = counter.history.filter((event) => event.type !== "reset" || event.date !== date);
+    syncSinceStart(counter);
+  }
+  saveStore();
   res.json({ counter: present(counter) });
 });
 
