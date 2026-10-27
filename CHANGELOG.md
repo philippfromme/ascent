@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.10.0
+
+- Edit past check-ins and reset days directly in each counter's 365-day calendar.
+- Confirm each calendar change before saving it.
+- Recalculate streaks, history, and milestones after calendar edits.
+
 ## v0.8.0
 
 - Use square milestone markers consistent with Ascent's visual language.
