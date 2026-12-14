@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.10.1
+
+- Stack counter creation fields on smaller screens to prevent horizontal overflow.
+- Distinguish days before a counter was created and mark its creation day in the 90-day timeline.
+- Keep backdated Reset activity visible with a striped pattern before the counter's creation.
+
 ## v0.10.0
 
 - Edit past check-ins and reset days directly in each counter's 365-day calendar.
